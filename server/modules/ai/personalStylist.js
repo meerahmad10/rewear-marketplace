@@ -1,10 +1,12 @@
-// Upgraded Personal Body, Fit & Skin-Tone Stylist Engine v2
-// Improvements:
-// 1. Precise Size Matching (Tops XS-XL, Waist 26-36, EU Shoe Sizes 37-44) — heavily penalizes wrong sizes
-// 2. Face-Proximity Skin-Tone Weighting — prioritizes flattering skin-tone colors on Tops/Dresses/Jackets near the face
-// 3. Cross-Slot Outfit Color Contrast — prevents monochrome "all-green / all-blue" outfits by pairing Hero colors with Neutral anchors
-// 4. Formality & Style Cohesion Matrix — never mixes formal tailoring with distressed gym/graphic pieces
-// 5. Generates BOTH a Primary Signature Look (`curatedOutfit`) AND a distinct Alternative Look (`alternativeOutfit`)
+// Personal Body, Fit & Skin-Tone Stylist Engine v3
+// Fixes & Precision Architecture:
+// 1. True Multi-Tag Style & Formality Classifier (`classifyGarmentStyle`) — replaces noisy single-label
+//    "Casual" tags so Blazers, Kurtas, Satin Dresses, Graphic Tees, and Hoodies have accurate formality (1-5) & vibes.
+// 2. Strict Formality & Vibe Enforcement — picking "Streetwear", "Smart-Casual", "Casual", or "Elevated Chic"
+//    strictly curates authentic outfits matching that exact aesthetic without cross-style clashing.
+// 3. High-Contrast Skin-Tone Color Pairing — puts the user's most flattering colors on Tops/Dresses/Outerwear
+//    near their face, and pairs them with clean Neutral Anchors on Bottoms/Shoes (never head-to-toe same loud color).
+// 4. Size-First Ranking — strongly prioritizes exact & compatible Top, Waist, and Shoe sizes for Height + Weight + Build.
 
 import {
   extractGarmentFeatures,
@@ -21,78 +23,74 @@ export const VALID_SKIN_TONES = [
   "Deep-Rich"
 ];
 
+// Wide-spread skin-tone color weights (0.48 - 1.0) so changing skin tone visibly shifts hero garment colors
 const SKIN_TONE_PALETTES = {
   "Fair-Cool": {
     label: "Fair / Cool Undertone",
-    bestColors: ["Navy & Indigo Blue", "Charcoal & Slate", "Emerald & Berry Rose", "Crisp Optic White"],
-    avoidNote: "High-contrast cool blues, charcoal, emerald, and berry tones prevent washout.",
+    bestColors: ["Navy & Cobalt Blue", "Charcoal & Slate", "Burgundy & Berry Rose", "Emerald Green"],
     weights: {
-      "cool-blue": 0.99,
-      "neutral-dark": 0.96,
-      accent: 0.96,
-      "earth-green": 0.91,
-      "neutral-light": 0.89,
-      "earth-warm": 0.78
+      "cool-blue": 1.0,
+      accent: 0.97,
+      "neutral-dark": 0.95,
+      "earth-green": 0.88,
+      "neutral-light": 0.68, // Pale beige/ecru can wash out fair-cool tones near the face
+      "earth-warm": 0.56
     }
   },
   "Light-Neutral": {
     label: "Light / Neutral Undertone",
-    bestColors: ["Soft Ecru & Bone", "Classic Chambray Blue", "Botanical Sage", "Warm Camel"],
-    avoidNote: "Balanced mid-tone blues, sage greens, and soft warm neutrals highlight natural warmth.",
+    bestColors: ["Chambray & Classic Blue", "Botanical Sage & Olive", "Soft Ecru & Bone", "Warm Camel"],
     weights: {
-      "cool-blue": 0.96,
-      "earth-green": 0.96,
-      "neutral-light": 0.95,
-      "earth-warm": 0.93,
-      "neutral-dark": 0.91,
-      accent: 0.9
+      "cool-blue": 0.98,
+      "earth-green": 0.97,
+      "neutral-light": 0.92,
+      "earth-warm": 0.9,
+      "neutral-dark": 0.86,
+      accent: 0.84
     }
   },
   "Wheatish-Warm": {
     label: "Wheatish / Warm Undertone",
-    bestColors: ["Olive & Forest Green", "Bone & Ivory Cream", "Camel & Terracotta", "Deep Indigo"],
-    avoidNote: "Rich earthy olives, warm ivory/bone, saddle camel, and deep indigo bring out golden undertones.",
+    bestColors: ["Olive & Emerald Green", "Warm Camel & Terracotta", "Bone & Ivory Cream", "Rich Burgundy"],
     weights: {
-      "earth-green": 0.99,
-      "neutral-light": 0.98,
-      "earth-warm": 0.97,
-      "cool-blue": 0.93,
-      accent: 0.92,
-      "neutral-dark": 0.87
+      "earth-green": 1.0,
+      "earth-warm": 0.98,
+      "neutral-light": 0.96,
+      accent: 0.91,
+      "cool-blue": 0.82,
+      "neutral-dark": 0.7
     }
   },
   "Olive-Tan": {
     label: "Olive / Sun-Kissed Tan",
-    bestColors: ["Crisp Cream & Ivory", "Terracotta & Saddle Tan", "Sage & Emerald", "Charcoal"],
-    avoidNote: "Light ivory/ecru contrasts beautifully with olive skin alongside warm camel and botanical green.",
+    bestColors: ["Crisp Ivory & Bone White", "Camel & Saddle Tan", "Terracotta & Berry", "Forest Green"],
     weights: {
-      "neutral-light": 0.99,
+      "neutral-light": 1.0,
       "earth-warm": 0.97,
-      "earth-green": 0.95,
-      accent: 0.92,
-      "neutral-dark": 0.91,
-      "cool-blue": 0.89
+      accent: 0.93,
+      "earth-green": 0.89,
+      "cool-blue": 0.78,
+      "neutral-dark": 0.72
     }
   },
   "Deep-Rich": {
     label: "Deep / Rich Undertone",
-    bestColors: ["Champagne & Warm White", "Camel & Honey Gold", "Emerald Green", "Burgundy & Cobalt"],
-    avoidNote: "Luminous creams, champagne, rich camel, emerald, and jewel accents create striking contrast.",
+    bestColors: ["Champagne & Luminous Ivory", "Burgundy & Cobalt Jewel Tones", "Warm Camel & Gold", "Emerald Green"],
     weights: {
-      "neutral-light": 0.99,
-      "earth-warm": 0.98,
-      "earth-green": 0.97,
-      accent: 0.96,
-      "cool-blue": 0.91,
-      "neutral-dark": 0.84
+      "neutral-light": 1.0,
+      accent: 0.98,
+      "earth-warm": 0.96,
+      "earth-green": 0.94,
+      "cool-blue": 0.84,
+      "neutral-dark": 0.58 // Very dark charcoal/black tops create less pop than luminous creams/jewel tones
     }
   }
 };
 
 const BODY_TYPE_TRAITS = {
   Slim: {
-    tip: "Structured shoulders, heavyweight cottons, pleated or corduroy textures, and layered jackets add balanced visual dimension.",
-    positiveKeywords: [
+    tip: "Structured shoulders, heavyweight cottons, textured knits/corduroy, and layered jackets add balanced visual dimension.",
+    positive: [
       "heavyweight",
       "trucker",
       "structured",
@@ -103,15 +101,16 @@ const BODY_TYPE_TRAITS = {
       "ribbed",
       "bomber",
       "chunky",
-      "double-breasted",
-      "pocket",
-      "layered"
+      "boucle",
+      "polo",
+      "field jacket",
+      "slim"
     ],
-    avoidKeywords: ["ultra-skinny"]
+    negative: ["oversizedmaxi", "ultra-loose"]
   },
   Athletic: {
-    tip: "Relaxed-tapered trousers, breathable camp-collar or Oxford shirts, and unstructured blazers drape cleanly over broader shoulders.",
-    positiveKeywords: [
+    tip: "Relaxed-tapered trousers, breathable camp-collar or Oxford shirts, and unstructured blazers drape cleanly over athletic shoulders.",
+    positive: [
       "relaxed",
       "unstructured",
       "linen",
@@ -122,13 +121,14 @@ const BODY_TYPE_TRAITS = {
       "poplin",
       "oxford",
       "tapered",
-      "henley"
+      "henley",
+      "bomber"
     ],
-    avoidKeywords: ["tight"]
+    negative: ["skinny", "cropped"]
   },
   Regular: {
     tip: "Classic tailored proportions, straight-leg denim, crisp button-downs, and mid-weight outerwear highlight balanced symmetry.",
-    positiveKeywords: [
+    positive: [
       "classic",
       "oxford",
       "straight",
@@ -140,11 +140,11 @@ const BODY_TYPE_TRAITS = {
       "chino",
       "crewneck"
     ],
-    avoidKeywords: []
+    negative: []
   },
   Curvy: {
     tip: "Waist-defining wrap silhouettes, high-rise wide-leg bottoms, V-neck drapes, and belted coats flatter natural curves.",
-    positiveKeywords: [
+    positive: [
       "wrap",
       "high-waist",
       "wide-leg",
@@ -156,46 +156,129 @@ const BODY_TYPE_TRAITS = {
       "tiered",
       "midi",
       "flare",
-      "a-line"
+      "bias-cut"
     ],
-    avoidKeywords: ["boxy"]
+    negative: ["boxy", "drop-shoulder"]
   },
   Broad: {
-    tip: "Vertical lines, straight-leg dark trousers, open structured overshirts or blazers, and breathable linen/wool fabrics streamline your frame.",
-    positiveKeywords: [
+    tip: "Vertical lines, straight-leg dark trousers, open structured overshirts or overcoats, and breathable linen/wool fabrics streamline your frame.",
+    positive: [
+      "vertical-stripe",
       "relaxed",
       "overshirt",
       "blazer",
+      "overcoat",
       "straight",
       "wool",
       "linen",
-      "charcoal",
-      "navy",
-      "pleated",
       "kurta",
       "waistcoat",
-      "open"
+      "tunic"
     ],
-    avoidKeywords: ["cropped", "fitted", "skinny"]
+    negative: ["cropped", "fitted", "skinny", "slim-tapered", "petite"]
   }
 };
 
-// Style compatibility matrix prevents mixing e.g. Evening Silk / Tailored Blazer with Graphic Rock Tees
-const STYLE_COMPATIBILITY = {
-  Casual: { Casual: 1.0, "Smart-Casual": 0.9, Streetwear: 0.92, "Elevated Chic": 0.72 },
-  "Smart-Casual": { "Smart-Casual": 1.0, Casual: 0.88, "Elevated Chic": 0.92, Streetwear: 0.65 },
-  Streetwear: { Streetwear: 1.0, Casual: 0.93, "Smart-Casual": 0.68, "Elevated Chic": 0.58 },
-  "Elevated Chic": { "Elevated Chic": 1.0, "Smart-Casual": 0.93, Casual: 0.74, Streetwear: 0.55 }
+// Cross-slot color coordination: strongly penalizes repeating the same non-neutral color across Top + Bottom + Outerwear
+const PAIRWISE_COLOR_BALANCE = {
+  "neutral-light": { "neutral-dark": 1.0, "cool-blue": 0.99, "earth-green": 0.98, "earth-warm": 0.96, accent: 0.97, "neutral-light": 0.72 },
+  "neutral-dark": { "neutral-light": 1.0, "cool-blue": 0.92, "earth-warm": 0.96, "earth-green": 0.91, accent: 0.95, "neutral-dark": 0.74 },
+  "cool-blue": { "neutral-light": 1.0, "earth-warm": 0.98, "neutral-dark": 0.93, "earth-green": 0.78, accent: 0.76, "cool-blue": 0.52 },
+  "earth-green": { "neutral-light": 1.0, "earth-warm": 0.96, "neutral-dark": 0.93, "cool-blue": 0.82, accent: 0.65, "earth-green": 0.48 },
+  "earth-warm": { "neutral-light": 0.99, "cool-blue": 0.98, "neutral-dark": 0.95, "earth-green": 0.92, accent: 0.82, "earth-warm": 0.55 },
+  accent: { "neutral-light": 1.0, "neutral-dark": 0.97, "earth-warm": 0.88, "cool-blue": 0.82, "earth-green": 0.64, accent: 0.42 }
 };
 
-// Cross-slot color coordination: rewards pairing rich colors with clean neutrals instead of repeating loud colors
-const PAIRWISE_COLOR_BALANCE = {
-  "neutral-light": { "neutral-dark": 1.0, "cool-blue": 0.99, "earth-green": 0.98, "earth-warm": 0.97, accent: 0.96, "neutral-light": 0.84 },
-  "neutral-dark": { "neutral-light": 1.0, "cool-blue": 0.93, "earth-warm": 0.95, "earth-green": 0.91, accent: 0.94, "neutral-dark": 0.85 },
-  "cool-blue": { "neutral-light": 1.0, "earth-warm": 0.97, "neutral-dark": 0.93, "earth-green": 0.84, accent: 0.82, "cool-blue": 0.72 },
-  "earth-green": { "neutral-light": 0.99, "earth-warm": 0.96, "neutral-dark": 0.92, "cool-blue": 0.86, accent: 0.78, "earth-green": 0.68 },
-  "earth-warm": { "neutral-light": 0.98, "cool-blue": 0.97, "earth-green": 0.95, "neutral-dark": 0.94, accent: 0.86, "earth-warm": 0.76 },
-  accent: { "neutral-light": 0.98, "neutral-dark": 0.96, "earth-warm": 0.89, "cool-blue": 0.83, "earth-green": 0.76, accent: 0.62 }
+/**
+ * Accurately determines a garment's real Fashion Vibes & Formality Level (1..5)
+ * from its actual design, fabric, cut, and category (immune to noisy image-only "Casual" defaults!).
+ */
+export function classifyGarmentStyle(product) {
+  const text = `${product.title || ""} ${product.description || ""}`.toLowerCase();
+  const cat = product.category || "";
+
+  const vibes = new Set();
+  let formality = 2.5;
+
+  // 1. Streetwear / Urban Edge (Formality 1 - 2)
+  if (
+    /\b(graphic|1994|rock|hoodie|fleece|trucker|cafe racer|biker|moto|carpenter|ripstop|utility|high-top|court sneaker|baseball cap|dad cap|duffle|mom jeans|heavyweight)\b/.test(
+      text
+    )
+  ) {
+    vibes.add("Streetwear");
+    formality = 1.6;
+  }
+
+  // 2. Everyday Casual (Formality 2 - 2.5)
+  if (
+    /\b(t-shirt|tee|crewneck|henley|chambray|flannel|cardigan|denim|jeans|chino|corduroy|sneaker|canvas|tote|sunglasses|safari)\b/.test(
+      text
+    ) ||
+    cat === "T-shirts" ||
+    cat === "Jeans"
+  ) {
+    vibes.add("Casual");
+    if (formality === 2.5) formality = 2.2;
+  }
+
+  // 3. Smart-Casual / Tailored Daywear (Formality 3 - 4)
+  if (
+    !text.includes("peshawari") &&
+    /\b(oxford|poplin|linen|polo|blazer|trench|overcoat|field jacket|pleated|wool|gurkha|tailored|palazzo|loafer|brogue|ankle boot|belt|watch|scarf|check)\b/.test(
+      text
+    )
+  ) {
+    vibes.add("Smart-Casual");
+    formality = Math.max(formality, 3.4);
+  }
+
+  // 4. Elevated Chic / Evening / Festive & Eastern Luxe (Formality 4 - 5)
+  if (
+    /\b(silk|satin|slip|wrap dress|maxi|midi dress|kurta|chikankari|embroidered|nehru|waistcoat|boucle|velvet|burgundy wool|overcoat|trench|peshawari|block-heel|mule|crossbody|watch|champagne|emerald)\b/.test(
+      text
+    ) ||
+    cat === "Dresses"
+  ) {
+    vibes.add("Elevated Chic");
+    if (/\b(silk|satin|slip|evening|kurta|nehru|waistcoat|boucle|mule|peshawari|wrap dress)\b/.test(text)) {
+      formality = 4.4;
+    } else {
+      formality = Math.max(formality, 3.8);
+    }
+  }
+
+  // Ensure every item belongs to at least one coherent vibe
+  if (vibes.size === 0) {
+    if (cat === "Shirts" || cat === "Trousers") {
+      vibes.add("Smart-Casual");
+      vibes.add("Casual");
+      formality = 3.0;
+    } else {
+      vibes.add("Casual");
+      formality = 2.3;
+    }
+  }
+
+  // Primary display vibe
+  let primaryVibe = "Casual";
+  if (vibes.has("Elevated Chic") && formality >= 4.0) primaryVibe = "Elevated Chic";
+  else if (vibes.has("Smart-Casual") && formality >= 3.2) primaryVibe = "Smart-Casual";
+  else if (vibes.has("Streetwear") && formality <= 2.0) primaryVibe = "Streetwear";
+  else primaryVibe = Array.from(vibes)[0];
+
+  return {
+    vibes: Array.from(vibes),
+    primaryVibe,
+    formality
+  };
+}
+
+const VIBE_TARGET_FORMALITY = {
+  Streetwear: { center: 1.7, min: 1.0, max: 2.7 },
+  Casual: { center: 2.3, min: 1.4, max: 3.4 },
+  "Smart-Casual": { center: 3.5, min: 2.6, max: 4.5 },
+  "Elevated Chic": { center: 4.3, min: 3.2, max: 5.0 }
 };
 
 /**
@@ -219,7 +302,6 @@ export function estimateUserSizes({
   else if (bodyType === "Athletic") score += 0.65;
   else if (bodyType === "Slim") score -= 0.9;
 
-  // Estimate shoe range from height & gender
   let shoeSizes = ["41", "42", "43"];
   if (gender === "Women") {
     if (h < 158) shoeSizes = ["36", "37", "38"];
@@ -277,7 +359,6 @@ export function estimateUserSizes({
     };
   }
 
-  // Men / Unisex sizing
   if (score < 20.4) {
     return {
       primaryTopSize: "S",
@@ -314,22 +395,6 @@ export function estimateUserSizes({
   };
 }
 
-function dotCosine(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) {
-    return 0.72;
-  }
-  let dot = 0;
-  let ma = 0;
-  let mb = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    ma += a[i] * a[i];
-    mb += b[i] * b[i];
-  }
-  if (ma === 0 || mb === 0) return 0.72;
-  return dot / (Math.sqrt(ma) * Math.sqrt(mb));
-}
-
 function evaluateSizeMatch(product, sizeProfile) {
   const s = String(product.size || "").trim().toUpperCase();
 
@@ -339,9 +404,9 @@ function evaluateSizeMatch(product, sizeProfile) {
 
   if (product.category === "Shoes") {
     if (sizeProfile.compatibleShoeSizes.includes(s)) {
-      return { score: 0.98, exact: true, acceptable: true, note: `Proportional shoe size (${product.size})` };
+      return { score: 1.0, exact: true, acceptable: true, note: `Proportional shoe size (${product.size})` };
     }
-    return { score: 0.74, exact: false, acceptable: true, note: `Footwear size ${product.size}` };
+    return { score: 0.72, exact: false, acceptable: true, note: `Footwear size ${product.size}` };
   }
 
   if (["Trousers", "Jeans"].includes(product.category)) {
@@ -349,38 +414,193 @@ function evaluateSizeMatch(product, sizeProfile) {
       return { score: 1.0, exact: true, acceptable: true, note: `Exact ${product.size} waist fit` };
     }
     if (sizeProfile.compatibleWaistSizes.includes(s)) {
-      return { score: 0.88, exact: false, acceptable: true, note: `Comfortable ${product.size} fit` };
+      return { score: 0.84, exact: false, acceptable: true, note: `Comfortable ${product.size} fit` };
     }
-    return { score: 0.42, exact: false, acceptable: false, note: `Size ${product.size}` };
+    return { score: 0.28, exact: false, acceptable: false, note: `Size ${product.size}` };
   }
 
-  // Shirts, T-shirts, Jackets, Dresses
   if (s === sizeProfile.primaryTopSize) {
     return { score: 1.0, exact: true, acceptable: true, note: `Exact size ${product.size} for your build` };
   }
   if (sizeProfile.compatibleTopSizes.includes(s)) {
-    return { score: 0.87, exact: false, acceptable: true, note: `Easy layered fit (${product.size})` };
+    return { score: 0.83, exact: false, acceptable: true, note: `Easy layered fit (${product.size})` };
   }
-  return { score: 0.42, exact: false, acceptable: false, note: `Size ${product.size}` };
+  return { score: 0.28, exact: false, acceptable: false, note: `Size ${product.size}` };
 }
 
 /**
- * Assembles one cohesive head-to-toe outfit look from scored candidates,
- * enforcing cross-slot color balance, style harmony, and size accuracy.
+ * Style-Vibe Specific Outfit Blueprints!
+ * Ensures Streetwear picks tees/hoodies/denim/sneakers, Smart-Casual picks button-downs/trousers/blazers/loafers,
+ * and Elevated Chic picks kurtas/dresses/silk/waistcoats/heels/dress-shoes!
  */
-function assembleCohesiveOutfit({
-  outfitSlots,
-  scoredItems,
-  excludedAnchorIds = new Set(),
-  preferredVibe = null
+function getBlueprintSlotsForVibe(gender, targetVibe) {
+  if (gender === "Women") {
+    if (targetVibe === "Elevated Chic") {
+      return [
+        { slot: "Statement Dress / Silk Top", categories: ["Dresses", "Shirts"] },
+        { slot: "Tailored Bottom", categories: ["Trousers"], skipIfAnchorCategory: "Dresses" },
+        { slot: "Evening Coat / Jacket", categories: ["Jackets"] },
+        { slot: "Heels / Dress Footwear", categories: ["Shoes"] },
+        { slot: "Bag / Accessory", categories: ["Accessories"] }
+      ];
+    }
+    if (targetVibe === "Smart-Casual") {
+      return [
+        { slot: "Tailored Blouse / Shirt", categories: ["Shirts"] },
+        { slot: "High-Rise Trousers / Denim", categories: ["Trousers", "Jeans"] },
+        { slot: "Blazer / Trench", categories: ["Jackets"] },
+        { slot: "Footwear", categories: ["Shoes"] },
+        { slot: "Leather Bag / Accessory", categories: ["Accessories"] }
+      ];
+    }
+    if (targetVibe === "Streetwear") {
+      return [
+        { slot: "Fitted / Graphic Top", categories: ["T-shirts", "Shirts"] },
+        { slot: "Relaxed / Mom Denim", categories: ["Jeans", "Trousers"] },
+        { slot: "Street Layer", categories: ["Jackets"] },
+        { slot: "Sneakers", categories: ["Shoes"] },
+        { slot: "Accessory", categories: ["Accessories"] }
+      ];
+    }
+    // Casual
+    return [
+      { slot: "Everyday Top / Dress", categories: ["T-shirts", "Shirts", "Dresses"] },
+      { slot: "Denim / Trousers", categories: ["Jeans", "Trousers"], skipIfAnchorCategory: "Dresses" },
+      { slot: "Cardigan / Light Layer", categories: ["Jackets"] },
+      { slot: "Everyday Footwear", categories: ["Shoes"] },
+      { slot: "Accessory", categories: ["Accessories"] }
+    ];
+  }
+
+  // Men's Blueprints
+  if (targetVibe === "Streetwear") {
+    return [
+      { slot: "Streetwear Tee / Overshirt", categories: ["T-shirts", "Shirts"] },
+      { slot: "Denim / Utility Trousers", categories: ["Jeans", "Trousers"] },
+      { slot: "Trucker / Moto / Hoodie Layer", categories: ["Jackets"] },
+      { slot: "Sneakers", categories: ["Shoes"] },
+      { slot: "Cap / Shades / Duffle", categories: ["Accessories"] }
+    ];
+  }
+  if (targetVibe === "Elevated Chic") {
+    return [
+      { slot: "Kurta / Linen Dress Shirt", categories: ["Shirts"] },
+      { slot: "Tailored Trousers", categories: ["Trousers"] },
+      { slot: "Waistcoat / Overcoat / Suede Layer", categories: ["Jackets"] },
+      { slot: "Dress Loafers / Peshawari", categories: ["Shoes"] },
+      { slot: "Timepiece / Leather Accessory", categories: ["Accessories"] }
+    ];
+  }
+  if (targetVibe === "Smart-Casual") {
+    return [
+      { slot: "Oxford / Linen / Polo Shirt", categories: ["Shirts"] },
+      { slot: "Pleated / Chino Trousers", categories: ["Trousers", "Jeans"] },
+      { slot: "Blazer / Overcoat / Field Jacket", categories: ["Jackets"] },
+      { slot: "Loafers / Brogue Boots", categories: ["Shoes"] },
+      { slot: "Belt / Watch", categories: ["Accessories"] }
+    ];
+  }
+  // Casual
+  return [
+    { slot: "Casual Tee / Henley / Shirt", categories: ["T-shirts", "Shirts"] },
+    { slot: "Jeans / Chinos", categories: ["Jeans", "Trousers"] },
+    { slot: "Casual Jacket", categories: ["Jackets"] },
+    { slot: "Everyday Sneakers / Boots", categories: ["Shoes"] },
+    { slot: "Accessory", categories: ["Accessories"] }
+  ];
+}
+
+function scoreItemForTargetVibe(item, targetVibe, paletteInfo, sizeProfile, bodyInfo, gender) {
+  const { product, styleMeta, colorFamily, colorLabel } = item;
+  const sizeEval = evaluateSizeMatch(product, sizeProfile);
+
+  // 1. Style & Formality Alignment (Strict!)
+  const bounds = VIBE_TARGET_FORMALITY[targetVibe] || VIBE_TARGET_FORMALITY["Smart-Casual"];
+  const hasExactVibeTag = styleMeta.vibes.includes(targetVibe);
+  const formalityDist = Math.abs(styleMeta.formality - bounds.center);
+  const outsideFormalityBounds =
+    styleMeta.formality < bounds.min || styleMeta.formality > bounds.max;
+
+  let styleAlignment = hasExactVibeTag ? 1.0 : Math.max(0.25, 0.85 - formalityDist * 0.28);
+  if (outsideFormalityBounds && !hasExactVibeTag) {
+    styleAlignment *= 0.45; // Heavily suppress clashing formality (e.g. Baseball Cap or Hoodie in Elevated Chic)
+  }
+
+  // 2. Body-Type Silhouette Fit
+  const corpus = `${product.title} ${product.description}`.toLowerCase();
+  const posHits = bodyInfo.positive.filter((kw) => corpus.includes(kw));
+  const negHits = bodyInfo.negative.filter((kw) => corpus.includes(kw));
+  const silhouetteScore = Math.max(
+    0.4,
+    Math.min(1.0, 0.76 + posHits.length * 0.1 - negHits.length * 0.22)
+  );
+
+  // 3. Skin-Tone Color Harmony (Crucial on Tops/Dresses/Jackets near face; neutral bottoms always welcome)
+  const nearFace = ["Shirts", "T-shirts", "Dresses", "Jackets"].includes(product.category);
+  const rawPaletteWeight = paletteInfo.weights[colorFamily] ?? 0.85;
+  const skinColorScore = nearFace
+    ? rawPaletteWeight
+    : ["neutral-light", "neutral-dark", "cool-blue", "earth-warm"].includes(colorFamily)
+    ? Math.max(rawPaletteWeight, 0.92)
+    : rawPaletteWeight;
+
+  const exactGenderBonus = product.gender === gender ? 0.04 : 0;
+
+  // Weighted Total: 32% Style Vibe + 30% Size Fit + 24% Skin-Tone Color + 14% Body Silhouette
+  const totalScore = Math.min(
+    0.99,
+    styleAlignment * 0.32 +
+      sizeEval.score * 0.3 +
+      skinColorScore * 0.24 +
+      silhouetteScore * 0.14 +
+      exactGenderBonus
+  );
+
+  const matchPct = Math.round(Math.max(76, Math.min(98, totalScore * 100)));
+
+  const cutPhrase =
+    posHits.length > 0
+      ? `${posHits[0]} cut suits a ${bodyInfo.label.toLowerCase()} frame`
+      : `clean ${targetVibe.toLowerCase()} proportion`;
+
+  const colorPhrase = nearFace
+    ? `${colorLabel.toLowerCase()} flatters ${paletteInfo.label.toLowerCase()}`
+    : `versatile ${colorLabel.toLowerCase()} anchor`;
+
+  return {
+    ...item,
+    vibeScore: totalScore,
+    styleAlignment,
+    hasExactVibeTag,
+    outsideFormalityBounds,
+    matchScore: matchPct,
+    sizeExact: sizeEval.exact,
+    sizeAcceptable: sizeEval.acceptable,
+    whyItFitsYou: `${sizeEval.note} • ${colorPhrase} • ${cutPhrase}.`
+  };
+}
+
+function buildOutfitForVibe({
+  targetVibe,
+  baseItems,
+  paletteInfo,
+  sizeProfile,
+  bodyInfo,
+  gender,
+  excludedIds = new Set()
 }) {
-  const chosenOutfit = [];
+  const slots = getBlueprintSlotsForVibe(gender, targetVibe);
+  const scoredForVibe = baseItems
+    .map((it) => scoreItemForTargetVibe(it, targetVibe, paletteInfo, sizeProfile, bodyInfo, gender))
+    .sort((a, b) => b.vibeScore - a.vibeScore);
+
+  const chosen = [];
   const usedIds = new Set();
-  const usedColorsOnClothing = [];
+  const usedClothingColors = [];
   let anchorItem = null;
 
-  for (let idx = 0; idx < outfitSlots.length; idx++) {
-    const slotDef = outfitSlots[idx];
+  for (let idx = 0; idx < slots.length; idx++) {
+    const slotDef = slots[idx];
     if (
       slotDef.skipIfAnchorCategory &&
       anchorItem &&
@@ -389,92 +609,92 @@ function assembleCohesiveOutfit({
       continue;
     }
 
-    let pool = scoredItems.filter(
+    let pool = scoredForVibe.filter(
       (it) =>
         slotDef.categories.includes(it.product.category) &&
         !usedIds.has(it.product.id) &&
-        !(idx === 0 && excludedAnchorIds.has(it.product.id))
+        !excludedIds.has(it.product.id)
     );
 
+    // Fallback without excludedIds only if slot would otherwise be empty
+    if (pool.length === 0) {
+      pool = scoredForVibe.filter(
+        (it) => slotDef.categories.includes(it.product.category) && !usedIds.has(it.product.id)
+      );
+    }
     if (pool.length === 0) continue;
 
-    // Strongly prefer items whose size is acceptable for the user if available
-    const fittingPool = pool.filter((it) => it.sizeAcceptable);
-    if (fittingPool.length > 0) {
-      pool = fittingPool;
+    // 1. Strictly prefer items that match the target vibe / formality bounds if any exist!
+    const styleMatchedPool = pool.filter(
+      (it) => it.hasExactVibeTag || !it.outsideFormalityBounds
+    );
+    if (styleMatchedPool.length > 0) {
+      pool = styleMatchedPool;
     }
 
-    let bestCandidate = pool[0];
+    // 2. Strongly prefer items in the user's exact or compatible size if in stock!
+    const sizeMatchedPool = pool.filter((it) => it.sizeAcceptable);
+    if (sizeMatchedPool.length > 0) {
+      pool = sizeMatchedPool;
+    }
+
+    let best = pool[0];
     let bestComposite = -1;
 
     for (const cand of pool) {
-      let score = cand.personalScore;
-
-      // Boost matching preferred vibe if specified
-      if (preferredVibe && cand.dominantStyle.toLowerCase() === preferredVibe.toLowerCase()) {
-        score += 0.08;
-      }
+      let composite = cand.vibeScore;
 
       if (anchorItem) {
-        // 1. Cross-slot color balance (prevents repeating loud colors across Top + Bottom + Jacket)
-        const prevColors = usedColorsOnClothing.length > 0 ? usedColorsOnClothing : [anchorItem.colorFamily];
-        const avgColorBalance =
+        // Enforce cross-slot color contrast (hero color + neutral anchor instead of head-to-toe monochrome)
+        const prevColors =
+          usedClothingColors.length > 0 ? usedClothingColors : [anchorItem.colorFamily];
+        const colorHarmony =
           prevColors.reduce(
-            (acc, prevCol) => acc + (PAIRWISE_COLOR_BALANCE[prevCol]?.[cand.colorFamily] ?? 0.88),
+            (sum, prevCol) => sum + (PAIRWISE_COLOR_BALANCE[prevCol]?.[cand.colorFamily] ?? 0.88),
             0
           ) / prevColors.length;
 
-        // 2. Style/formality cohesion with anchor piece
-        const styleCohesion =
-          STYLE_COMPATIBILITY[anchorItem.dominantStyle]?.[cand.dominantStyle] ?? 0.82;
+        // Formality closeness to anchor piece (max 1.3 gap)
+        const formalityGap = Math.abs(anchorItem.styleMeta.formality - cand.styleMeta.formality);
+        const formalityCohesion = Math.max(0.45, 1.0 - formalityGap * 0.22);
 
-        // 3. Visual vector compatibility from precomputed 64-D embeddings
-        const qVec = anchorItem.product.aiMetadata?.queryEmbedding;
-        const kVec = cand.product.aiMetadata?.keyEmbedding;
-        const visualVecSim = qVec?.length && kVec?.length ? (dotCosine(qVec, kVec) + 1) / 2 : 0.82;
-
-        score =
-          cand.personalScore * 0.46 +
-          avgColorBalance * 0.24 +
-          styleCohesion * 0.18 +
-          visualVecSim * 0.12;
+        composite = cand.vibeScore * 0.56 + colorHarmony * 0.26 + formalityCohesion * 0.18;
       }
 
-      if (score > bestComposite) {
-        bestComposite = score;
-        bestCandidate = cand;
+      if (composite > bestComposite) {
+        bestComposite = composite;
+        best = cand;
       }
     }
 
-    usedIds.add(bestCandidate.product.id);
-    if (!["Shoes", "Accessories"].includes(bestCandidate.product.category)) {
-      usedColorsOnClothing.push(bestCandidate.colorFamily);
+    usedIds.add(best.product.id);
+    if (!["Shoes", "Accessories"].includes(best.product.category)) {
+      usedClothingColors.push(best.colorFamily);
     }
     if (!anchorItem) {
-      anchorItem = bestCandidate;
+      anchorItem = best;
     }
 
-    const finalMatchPct = Math.round(
-      Math.max(80, Math.min(98, (anchorItem === bestCandidate ? bestCandidate.personalScore : bestComposite) * 100))
+    const displayPct = Math.round(
+      Math.max(82, Math.min(98, (anchorItem === best ? best.vibeScore : bestComposite) * 100))
     );
 
-    chosenOutfit.push({
+    chosen.push({
       slot: slotDef.slot,
-      matchScore: finalMatchPct,
-      colorLabel: bestCandidate.colorLabel,
-      styleTag: bestCandidate.dominantStyle,
-      sizeExact: bestCandidate.sizeExact,
-      whyItFitsYou: bestCandidate.whyItFitsYou,
-      product: bestCandidate.product
+      matchScore: displayPct,
+      colorLabel: best.colorLabel,
+      styleTag: targetVibe,
+      sizeExact: best.sizeExact,
+      whyItFitsYou: best.whyItFitsYou,
+      product: best.product
     });
   }
 
   return {
-    items: chosenOutfit,
+    vibe: targetVibe,
+    items: chosen,
     usedIds,
-    anchorId: anchorItem?.product?.id || null,
-    anchorStyle: anchorItem?.dominantStyle || "Smart-Casual",
-    totalPrice: chosenOutfit.reduce((s, it) => s + (Number(it.product.price) || 0), 0)
+    totalPrice: chosen.reduce((s, it) => s + (Number(it.product.price) || 0), 0)
   };
 }
 
@@ -490,14 +710,18 @@ export function generatePersonalStyleRecommendations(profile = {}, availableProd
   const skinTone = VALID_SKIN_TONES.includes(profile.skinTone)
     ? profile.skinTone
     : "Wheatish-Warm";
-  const occasion = profile.occasion && profile.occasion !== "All" ? profile.occasion : null;
+  const requestedOccasion =
+    profile.occasion &&
+    ["Casual", "Smart-Casual", "Streetwear", "Elevated Chic"].includes(profile.occasion)
+      ? profile.occasion
+      : null;
 
   const sizeProfile = estimateUserSizes({ gender, heightCm, weightKg, bodyType });
   const paletteInfo = SKIN_TONE_PALETTES[skinTone];
-  const bodyInfo = BODY_TYPE_TRAITS[bodyType];
+  const bodyInfo = { ...BODY_TYPE_TRAITS[bodyType], label: bodyType };
 
-  // 1. Filter to in-stock, strictly gender-compatible apparel items
-  const eligible = availableProducts
+  // 1. Pre-classify all eligible gender-safe apparel items
+  const baseItems = availableProducts
     .map((p) => (typeof p.toJSON === "function" ? p.toJSON() : p))
     .filter(
       (p) =>
@@ -505,151 +729,69 @@ export function generatePersonalStyleRecommendations(profile = {}, availableProd
         Number(p.quantity) > 0 &&
         !NON_APPAREL_CATEGORIES.includes(p.category) &&
         isGenderCompatible(gender, p, gender)
-    );
-
-  // 2. Score every eligible garment for this user's body, size, skin tone & occasion
-  const scoredItems = eligible.map((product) => {
-    const heuristic = extractGarmentFeatures(product);
-    const colorFamily = product.aiMetadata?.colorFamily || heuristic.colorFamily;
-    const colorLabel = product.aiMetadata?.colorLabel || heuristic.colorLabel;
-    const dominantStyle = product.aiMetadata?.dominantStyle || heuristic.dominantStyle;
-
-    // A) Size & Body Silhouette Score
-    const sizeEval = evaluateSizeMatch(product, sizeProfile);
-    const corpus = `${product.title} ${product.description}`.toLowerCase();
-    const matchedPos = bodyInfo.positiveKeywords.filter((kw) => corpus.includes(kw));
-    const matchedNeg = bodyInfo.avoidKeywords.filter((kw) => corpus.includes(kw));
-    const silhouetteScore = Math.max(
-      0.55,
-      Math.min(1.0, 0.78 + matchedPos.length * 0.08 - matchedNeg.length * 0.14)
-    );
-
-    // B) Skin-Tone Color Harmony (weighted more heavily on Tops/Dresses/Jackets near the face!)
-    const nearFace = ["Shirts", "T-shirts", "Dresses", "Jackets"].includes(product.category);
-    const rawSkinColorScore = paletteInfo.weights[colorFamily] ?? 0.88;
-    const skinColorScore = nearFace
-      ? rawSkinColorScore
-      : Math.max(rawSkinColorScore, 0.9); // Neutral bottoms/shoes work across all skin tones
-
-    // C) Occasion / Vibe Match
-    const occasionScore = !occasion
-      ? 0.91
-      : dominantStyle.toLowerCase() === occasion.toLowerCase()
-      ? 1.0
-      : STYLE_COMPATIBILITY[occasion]?.[dominantStyle] ?? 0.74;
-
-    const exactGenderBonus = product.gender === gender ? 0.035 : 0;
-
-    const totalPersonalScore = Math.min(
-      0.99,
-      sizeEval.score * 0.34 +
-        silhouetteScore * 0.18 +
-        skinColorScore * 0.28 +
-        occasionScore * 0.2 +
-        exactGenderBonus
-    );
-
-    const matchPercent = Math.round(Math.max(78, Math.min(98, totalPersonalScore * 100)));
-
-    const cutReason =
-      matchedPos.length > 0
-        ? `${matchedPos[0]} cut flatters a ${bodyType.toLowerCase()} frame`
-        : `${dominantStyle.toLowerCase()} drape suits your build`;
-
-    const colorReason = nearFace
-      ? `${colorLabel.toLowerCase()} complements ${paletteInfo.label.toLowerCase()}`
-      : `versatile ${colorLabel.toLowerCase()} anchor`;
-
-    return {
-      product,
-      personalScore: totalPersonalScore,
-      matchScore: matchPercent,
-      colorFamily,
-      colorLabel,
-      dominantStyle,
-      sizeExact: sizeEval.exact,
-      sizeAcceptable: sizeEval.acceptable,
-      whyItFitsYou: `${sizeEval.note} • ${colorReason} • ${cutReason}.`
-    };
-  });
-
-  scoredItems.sort((a, b) => b.personalScore - a.personalScore);
-
-  // 3. Define gender-appropriate outfit blueprints
-  const primarySlots =
-    gender === "Women"
-      ? [
-          { slot: "Hero Dress / Top", categories: ["Dresses", "Shirts", "T-shirts"] },
-          { slot: "Bottom", categories: ["Jeans", "Trousers"], skipIfAnchorCategory: "Dresses" },
-          { slot: "Outerwear Layer", categories: ["Jackets"] },
-          { slot: "Footwear", categories: ["Shoes"] },
-          { slot: "Finishing Bag / Accessory", categories: ["Accessories"] }
-        ]
-      : [
-          { slot: "Hero Shirt / Top", categories: ["Shirts", "T-shirts"] },
-          { slot: "Trousers / Denim", categories: ["Trousers", "Jeans"] },
-          { slot: "Outerwear Layer", categories: ["Jackets"] },
-          { slot: "Footwear", categories: ["Shoes"] },
-          { slot: "Finishing Accessory", categories: ["Accessories"] }
-        ];
-
-  const altSlots =
-    gender === "Women"
-      ? [
-          { slot: "Top / Blouse", categories: ["Shirts", "T-shirts"] },
-          { slot: "Trousers / Denim", categories: ["Trousers", "Jeans"] },
-          { slot: "Layering Piece", categories: ["Jackets"] },
-          { slot: "Footwear", categories: ["Shoes"] },
-          { slot: "Accessory", categories: ["Accessories"] }
-        ]
-      : [
-          { slot: "Alternative Top", categories: ["T-shirts", "Shirts"] },
-          { slot: "Alternative Bottom", categories: ["Jeans", "Trousers"] },
-          { slot: "Layering Jacket", categories: ["Jackets"] },
-          { slot: "Footwear", categories: ["Shoes"] },
-          { slot: "Accessory", categories: ["Accessories"] }
-        ];
-
-  // Assemble Look 1 (Primary Signature Outfit)
-  const look1 = assembleCohesiveOutfit({
-    outfitSlots: primarySlots,
-    scoredItems,
-    preferredVibe: occasion
-  });
-
-  // Assemble Look 2 (Distinct Alternative Outfit avoiding Look 1's clothing items!)
-  const excludedForLook2 = new Set(
-    look1.items
-      .filter((it) => !["Shoes", "Accessories"].includes(it.product.category))
-      .map((it) => it.product.id)
-  );
-  const altVibe =
-    occasion ||
-    (look1.anchorStyle === "Smart-Casual" ? "Casual" : "Smart-Casual");
-
-  const look2 = assembleCohesiveOutfit({
-    outfitSlots: altSlots,
-    scoredItems: scoredItems.filter((it) => !excludedForLook2.has(it.product.id)),
-    excludedAnchorIds: excludedForLook2,
-    preferredVibe: altVibe
-  });
-
-  const combinedUsedIds = new Set([...look1.usedIds, ...look2.usedIds]);
-
-  const moreForYou = scoredItems
-    .filter((item) => !combinedUsedIds.has(item.product.id) && item.sizeAcceptable)
-    .concat(
-      scoredItems.filter((item) => !combinedUsedIds.has(item.product.id) && !item.sizeAcceptable)
     )
-    .slice(0, 8)
-    .map((item) => ({
-      matchScore: item.matchScore,
-      colorLabel: item.colorLabel,
-      styleTag: item.dominantStyle,
-      sizeExact: item.sizeExact,
-      whyItFitsYou: item.whyItFitsYou,
-      product: item.product
-    }));
+    .map((product) => {
+      const heuristic = extractGarmentFeatures(product);
+      const styleMeta = classifyGarmentStyle(product);
+      return {
+        product,
+        styleMeta,
+        colorFamily: product.aiMetadata?.colorFamily || heuristic.colorFamily,
+        colorLabel: product.aiMetadata?.colorLabel || heuristic.colorLabel
+      };
+    });
+
+  // 2. Determine Primary Vibe & Secondary Contrast Vibe
+  const primaryVibe = requestedOccasion || "Smart-Casual";
+  const secondaryVibe = requestedOccasion
+    ? requestedOccasion // When user asks for e.g. Streetwear, Look 2 is ALSO a fresh Streetwear outfit!
+    : gender === "Women"
+    ? "Elevated Chic"
+    : "Casual";
+
+  const look1 = buildOutfitForVibe({
+    targetVibe: primaryVibe,
+    baseItems,
+    paletteInfo,
+    sizeProfile,
+    bodyInfo,
+    gender
+  });
+
+  // Exclude Look 1's main garments so Look 2 is genuinely fresh and distinct!
+  const look1GarmentIds = new Set(look1.items.map((it) => it.product.id));
+
+  const look2 = buildOutfitForVibe({
+    targetVibe: secondaryVibe,
+    baseItems,
+    paletteInfo,
+    sizeProfile,
+    bodyInfo,
+    gender,
+    excludedIds: look1GarmentIds
+  });
+
+  // 3. Rank additional individual pieces matching their requested vibe (or primary vibe)
+  const usedInOutfits = new Set([...look1.usedIds, ...look2.usedIds]);
+  const rankedRemainder = baseItems
+    .filter((it) => !usedInOutfits.has(it.product.id))
+    .map((it) => scoreItemForTargetVibe(it, primaryVibe, paletteInfo, sizeProfile, bodyInfo, gender))
+    .filter((it) => (requestedOccasion ? it.hasExactVibeTag || !it.outsideFormalityBounds : true))
+    .sort((a, b) => b.vibeScore - a.vibeScore);
+
+  const fittingFirst = [
+    ...rankedRemainder.filter((it) => it.sizeAcceptable),
+    ...rankedRemainder.filter((it) => !it.sizeAcceptable)
+  ].slice(0, 8);
+
+  const moreForYou = fittingFirst.map((item) => ({
+    matchScore: item.matchScore,
+    colorLabel: item.colorLabel,
+    styleTag: item.styleMeta.primaryVibe,
+    sizeExact: item.sizeExact,
+    whyItFitsYou: item.whyItFitsYou,
+    product: item.product
+  }));
 
   return {
     profileSummary: {
@@ -659,7 +801,6 @@ export function generatePersonalStyleRecommendations(profile = {}, availableProd
       bodyType,
       skinTone,
       skinToneLabel: paletteInfo.label,
-      colorAdvice: paletteInfo.avoidNote,
       recommendedTopSize: sizeProfile.primaryTopSize,
       recommendedWaistSize: sizeProfile.primaryWaistSize,
       recommendedShoeSize: sizeProfile.compatibleShoeSizes[1] || sizeProfile.compatibleShoeSizes[0],
@@ -668,13 +809,17 @@ export function generatePersonalStyleRecommendations(profile = {}, availableProd
     },
     curatedOutfit: look1.items,
     outfitSummary: {
-      title: `Look 1 — ${look1.anchorStyle} Signature Outfit`,
+      title: requestedOccasion
+        ? `Look 1 — ${primaryVibe} Signature Look`
+        : `Look 1 — ${primaryVibe} Tailored Look`,
       pieceCount: look1.items.length,
       totalPrice: look1.totalPrice
     },
     alternativeOutfit: look2.items,
     alternativeOutfitSummary: {
-      title: `Look 2 — ${look2.anchorStyle} Contrast Outfit`,
+      title: requestedOccasion
+        ? `Look 2 — ${secondaryVibe} Alternative Look`
+        : `Look 2 — ${secondaryVibe} Contrast Look`,
       pieceCount: look2.items.length,
       totalPrice: look2.totalPrice
     },

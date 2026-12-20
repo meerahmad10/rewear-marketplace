@@ -2,18 +2,19 @@ import User from "../models/User.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
 import { initialUsers, initialProducts } from "../data/seedData.js";
-import { cacheFlushAll } from "../modules/cache/redisCache.js";
+import { cacheFlushAll, cacheInvalidatePrefix } from "../modules/cache/redisCache.js";
 
 export async function seedDatabaseIfEmpty(forceReset = false) {
   try {
-    const [userCount, productCount, mirExists] = await Promise.all([
+    const [userCount, productCount, mirUserExisting, fatimaUserExisting] = await Promise.all([
       User.countDocuments(),
       Product.countDocuments(),
-      User.findOne({ email: "mir@rewear.pk" })
+      User.findOne({ email: "mir@rewear.pk" }),
+      User.findOne({ email: "fatima@rewear.pk" })
     ]);
 
-    // Preserve records once the expanded 35+ item catalog (34 clothes + 6 books) is already seeded
-    if (!forceReset && userCount >= 4 && productCount >= 35 && mirExists) {
+    // If base users & products already exist and forceReset is false, safely append any new catalog codes!
+    if (!forceReset && userCount >= 4 && productCount >= 16 && mirUserExisting) {
       const adminExists = await User.findOne({ email: "admin@rewear.pk" });
       if (!adminExists) {
         const adminDoc = new User({
@@ -24,14 +25,60 @@ export async function seedDatabaseIfEmpty(forceReset = false) {
         });
         await adminDoc.save();
       }
-      console.log(
-        `[Database] Catalog ready (${userCount} users, ${productCount} listings including clothing & books).`
+
+      // Check which productCodes from initialProducts (RW-101..RW-185) are missing and append them safely
+      const existingCodesDocs = await Product.find({}, { productCode: 1 }).lean();
+      const existingCodes = new Set(
+        existingCodesDocs.map((d) => d.productCode).filter(Boolean)
       );
+
+      const sellerLookup = {
+        "user-seller-mir": mirUserExisting,
+        "user-seller-fatima": fatimaUserExisting || mirUserExisting
+      };
+
+      let appended = 0;
+      for (let i = 0; i < initialProducts.length; i++) {
+        const p = initialProducts[i];
+        const code = p.productCode || `RW-${101 + i}`;
+        if (existingCodes.has(code)) continue;
+
+        const sellerDoc = sellerLookup[p.sellerId] || mirUserExisting;
+        const newProd = new Product({
+          productCode: code,
+          title: p.title,
+          description: p.description,
+          category: p.category,
+          gender: p.gender,
+          size: p.size,
+          condition: p.condition,
+          price: p.price,
+          quantity: p.quantity,
+          imageUrl: p.imageUrl,
+          sellerId: sellerDoc._id,
+          sellerName: sellerDoc.name,
+          status: p.status || "available",
+          createdAt: new Date(Date.now() - (initialProducts.length - i) * 60 * 1000)
+        });
+        await newProd.save();
+        appended += 1;
+      }
+
+      if (appended > 0) {
+        await Promise.all([
+          cacheInvalidatePrefix("products:"),
+          cacheInvalidatePrefix("outfit:"),
+          cacheInvalidatePrefix("seller:")
+        ]);
+        console.log(`[Database] Auto-appended ${appended} new catalog items (total now: ${productCount + appended}).`);
+      } else {
+        console.log(`[Database] Catalog up to date (${userCount} users, ${productCount} listings).`);
+      }
       return;
     }
 
     console.log(
-      `[Database] Seeding expanded 40-item catalog (34 gender-tagged clothes + 6 books) with live CNN ONNX embeddings...`
+      `[Database] Seeding full ${initialProducts.length}-item catalog with gender tags & visual vectors...`
     );
 
     await Promise.all([
@@ -53,19 +100,16 @@ export async function seedDatabaseIfEmpty(forceReset = false) {
       await userDoc.save();
       createdUsersMap.set(u.id, userDoc);
     }
-    console.log(`  -> Seeded ${createdUsersMap.size} accounts (Admin, Sellers, Buyers).`);
 
-    // 2. Seed 40 Products (34 Clothes + 6 Books) — pre-save hook computes CNN ONNX embeddings!
+    // 2. Seed All Products (RW-101..RW-185)
     const createdProductsMap = new Map();
-    let idx = 0;
-
-    for (const p of initialProducts) {
-      idx += 1;
+    for (let i = 0; i < initialProducts.length; i++) {
+      const p = initialProducts[i];
       const sellerUser = createdUsersMap.get(p.sellerId);
       if (!sellerUser) continue;
 
       const productDoc = new Product({
-        productCode: p.productCode || `RW-${100 + idx}`,
+        productCode: p.productCode || `RW-${101 + i}`,
         title: p.title,
         description: p.description,
         category: p.category,
@@ -78,14 +122,11 @@ export async function seedDatabaseIfEmpty(forceReset = false) {
         sellerId: sellerUser._id,
         sellerName: sellerUser.name,
         status: p.status || "available",
-        createdAt: p.createdAt || new Date(Date.now() - (40 - idx) * 3600 * 1000)
+        createdAt: p.createdAt || new Date(Date.now() - (initialProducts.length - i) * 3600 * 1000)
       });
       await productDoc.save();
       createdProductsMap.set(p.id, productDoc);
     }
-    console.log(
-      `  -> Seeded ${createdProductsMap.size} listings (34 Men/Women/Unisex clothes + 6 Books) with CNN embeddings.`
-    );
 
     // 3. Seed Sample Order
     const buyerUser = createdUsersMap.get("user-buyer-1");
@@ -125,7 +166,7 @@ export async function seedDatabaseIfEmpty(forceReset = false) {
     }
 
     await cacheFlushAll();
-    console.log("[Database] Expanded seeding & Redis cache refresh complete.");
+    console.log(`[Database] Full seeding complete (${createdProductsMap.size} listings).`);
   } catch (error) {
     console.error("[Database Error] Seeding failed:", error);
     throw error;
