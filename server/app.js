@@ -47,11 +47,12 @@ const CORS_ALLOWLIST = [
 app.use(
   cors({
     origin(origin, callback) {
-      if (
-        !origin ||
-        CORS_ALLOWLIST.includes(origin) ||
-        (process.env.ALLOW_VERCEL_PREVIEWS === "true" && origin.endsWith(".vercel.app"))
-      ) {
+      const allowVercelPreview =
+        process.env.ALLOW_VERCEL_PREVIEWS !== "false" &&
+        origin &&
+        origin.endsWith(".vercel.app");
+
+      if (!origin || CORS_ALLOWLIST.includes(origin) || allowVercelPreview) {
         callback(null, true);
       } else {
         console.warn(`[CORS Blocked] Origin not in allowlist: ${origin}`);

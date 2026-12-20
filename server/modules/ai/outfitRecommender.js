@@ -12,8 +12,11 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const FALLBACK_ONNX_PATH = path.join(__dirname, "models", "outfit_cnn.onnx");
 const DEFAULT_ONNX_PATH =
-  process.env.CNN_MODEL_PATH || path.join(__dirname, "models", "outfit_cnn.onnx");
+  process.env.CNN_MODEL_PATH && fs.existsSync(process.env.CNN_MODEL_PATH)
+    ? process.env.CNN_MODEL_PATH
+    : FALLBACK_ONNX_PATH;
 const DEFAULT_META_PATH = path.join(__dirname, "models", "outfit_cnn_meta.json");
 
 export const NON_APPAREL_CATEGORIES = ["Books"];
