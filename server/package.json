@@ -12,7 +12,8 @@
     "dev": "node --watch server.js",
     "test": "cross-env NODE_ENV=test node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:security": "node test_security_mongo.mjs",
-    "verify:cloud": "node scripts/verifyCloudServices.mjs"
+    "verify:cloud": "node scripts/verifyCloudServices.mjs",
+    "seed:extra": "node scripts/appendMoreClothes.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

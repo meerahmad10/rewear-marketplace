@@ -56,6 +56,7 @@ export default function PersonalStylist() {
   });
 
   const [bundleAdded, setBundleAdded] = useState(false);
+  const [selectedLookTab, setSelectedLookTab] = useState("primary"); // "primary" | "alt"
 
   const recommendMutation = useMutation({
     mutationFn: async (inputProfile) => {
@@ -82,15 +83,26 @@ export default function PersonalStylist() {
   const handleSubmit = (e) => {
     e.preventDefault();
     setBundleAdded(false);
+    setSelectedLookTab("primary");
     recommendMutation.mutate(profile);
   };
 
   const result = recommendMutation.data;
 
+  const activeOutfitItems =
+    selectedLookTab === "alt" && result?.alternativeOutfit?.length > 0
+      ? result.alternativeOutfit
+      : result?.curatedOutfit || [];
+
+  const activeOutfitSummary =
+    selectedLookTab === "alt" && result?.alternativeOutfit?.length > 0
+      ? result.alternativeOutfitSummary
+      : result?.outfitSummary;
+
   const handleAddFullOutfit = () => {
-    if (!result?.curatedOutfit?.length) return;
+    if (!activeOutfitItems.length) return;
     let added = 0;
-    result.curatedOutfit.forEach((item) => {
+    activeOutfitItems.forEach((item) => {
       if (addToCart(item.product, 1)) added += 1;
     });
     if (added > 0) {
@@ -481,8 +493,8 @@ export default function PersonalStylist() {
             </div>
           </div>
 
-          {/* Curated Head-to-Toe Outfit */}
-          {result.curatedOutfit?.length > 0 && (
+          {/* Curated Head-to-Toe Outfit (With Look 1 / Look 2 Switcher) */}
+          {activeOutfitItems.length > 0 && (
             <div
               style={{
                 background: "var(--bg-card)",
@@ -493,6 +505,35 @@ export default function PersonalStylist() {
                 boxShadow: "var(--shadow-sm)"
               }}
             >
+              {result.alternativeOutfit?.length > 0 && (
+                <div style={{ display: "flex", gap: "0.6rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLookTab("primary");
+                      setBundleAdded(false);
+                    }}
+                    className={`btn btn-sm ${
+                      selectedLookTab === "primary" ? "btn-primary" : "btn-secondary"
+                    }`}
+                  >
+                    {result.outfitSummary?.title || "Look 1 — Signature Outfit"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLookTab("alt");
+                      setBundleAdded(false);
+                    }}
+                    className={`btn btn-sm ${
+                      selectedLookTab === "alt" ? "btn-primary" : "btn-secondary"
+                    }`}
+                  >
+                    {result.alternativeOutfitSummary?.title || "Look 2 — Alternative Outfit"}
+                  </button>
+                </div>
+              )}
+
               <div
                 style={{
                   display: "flex",
@@ -513,11 +554,11 @@ export default function PersonalStylist() {
                       fontWeight: 700
                     }}
                   >
-                    Your Personalized {result.outfitSummary.pieceCount}-Piece Outfit
+                    Your Personalized {activeOutfitSummary?.pieceCount}-Piece Outfit
                   </h2>
                   <p style={{ color: "var(--text-muted)", fontSize: "0.88rem" }}>
-                    Coordinated strictly for {result.profileSummary.gender}'s sizing, build, and
-                    undertone harmony.
+                    Coordinated with balanced color contrast for {result.profileSummary.gender}'s
+                    sizing, {result.profileSummary.bodyType.toLowerCase()} build, and undertone harmony.
                   </p>
                 </div>
 
@@ -527,7 +568,7 @@ export default function PersonalStylist() {
                       Complete Look Total
                     </div>
                     <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "var(--color-primary)" }}>
-                      Rs. {result.outfitSummary.totalPrice.toLocaleString()}
+                      Rs. {Number(activeOutfitSummary?.totalPrice || 0).toLocaleString()}
                     </div>
                   </div>
                   <button
@@ -558,7 +599,7 @@ export default function PersonalStylist() {
                   gap: "1.25rem"
                 }}
               >
-                {result.curatedOutfit.map((item) => (
+                {activeOutfitItems.map((item) => (
                   <div
                     key={item.product.id}
                     style={{

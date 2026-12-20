@@ -1,4 +1,5 @@
-// Pre-seeded realistic users, 34 gender-tagged fashion listings, and 6 pre-loved books for ReWear
+// Pre-seeded realistic users, gender-tagged fashion listings, and pre-loved books for ReWear
+import { extraClothesProducts } from "./extraClothesData.js";
 
 export const initialUsers = [
   {
@@ -658,5 +659,6 @@ export const initialProducts = [
     sellerId: "user-seller-fatima",
     sellerName: "Fatima Zahra",
     status: "available"
-  }
+  },
+  ...extraClothesProducts
 ];
