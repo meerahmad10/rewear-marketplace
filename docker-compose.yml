@@ -1,0 +1,38 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: rewear-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    container_name: rewear-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: rewear-api
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - NODE_ENV=development
+      - MONGODB_URI=mongodb://mongo:27017/rewear
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=rewear_docker_local_jwt_secret_key_2026
+      - CLIENT_ORIGIN=http://localhost:5173
+    depends_on:
+      - mongo
+      - redis
+
+volumes:
+  mongo_data:

@@ -1,0 +1,43 @@
+{
+  "model": "ReWearOutfitCNN-MobileNetV3Small",
+  "imageSize": 224,
+  "normalizeMean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "normalizeStd": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "temperature": 6.0,
+  "categories": [
+    "Shirts",
+    "T-shirts",
+    "Trousers",
+    "Jeans",
+    "Dresses",
+    "Jackets",
+    "Shoes",
+    "Accessories"
+  ],
+  "styles": [
+    "Casual",
+    "Smart-Casual",
+    "Streetwear",
+    "Elevated Chic"
+  ],
+  "embeddingDim": 64,
+  "inputs": [
+    "image"
+  ],
+  "outputs": [
+    "category_logits",
+    "style_logits",
+    "outfit_query",
+    "outfit_key"
+  ],
+  "valCategoryAcc": 95.07,
+  "valOutfitMatchAcc": 90.22
+}

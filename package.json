@@ -1,0 +1,32 @@
+{
+  "name": "rewear-marketplace",
+  "version": "3.0.0",
+  "type": "module",
+  "description": "ReWear — C2C Sustainable Fashion Marketplace (Modular Monolith with TanStack Query, Redis Cache, AI Outfit Stylist & Automated Test Suites)",
+  "scripts": {
+    "server": "npm --prefix server start",
+    "server:dev": "npm --prefix server run dev",
+    "client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client test",
+    "test:security": "npm --prefix server run test:security",
+    "test": "npm --prefix server test && npm --prefix client test",
+    "install:all": "npm --prefix server install && npm --prefix client install"
+  },
+  "keywords": [
+    "react",
+    "tanstack-query",
+    "vite",
+    "express",
+    "mongodb",
+    "redis",
+    "jest",
+    "supertest",
+    "vitest",
+    "cnn-recommender",
+    "sustainable-fashion"
+  ],
+  "author": "ReWear Team",
+  "license": "ISC"
+}

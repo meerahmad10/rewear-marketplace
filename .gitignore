@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Production builds
+client/dist/
+dist/
+build/
+
+# Environment secrets (NEVER commit real keys)
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+client/.env
+client/.env.*
+!client/.env.example
+
+# Logs & Test Coverage
+*.log
+npm-debug.log*
+coverage/
+.vercel/
+.DS_Store
+Thumbs.db
